@@ -3,12 +3,12 @@
   <channel>
     <title>ZCRE 서포터 업데이트</title>
     <item>
-      <title>ZCRE 서포터 0.5.0</title>
-      <sparkle:version>32</sparkle:version>
-      <sparkle:shortVersionString>0.5.0</sparkle:shortVersionString>
+      <title>ZCRE 서포터 0.5.1</title>
+      <sparkle:version>34</sparkle:version>
+      <sparkle:shortVersionString>0.5.1</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-      <description>ZCRE 도구를 앱 안의 한 창에서 전환하고 ZCUT 프로젝트를 편집·내보낼 수 있습니다.</description>
-      <enclosure url="https://github.com/datell1357/zcre-supporter/releases/download/v0.5.0/ZCRE-Supporter-0.5.0-macOS-universal-notarized.dmg" length="59625868" type="application/octet-stream" sparkle:edSignature="nfr3dN8CjxItlZX2UFfFW/+8bRDk4DoKYcbM7AhY55kN1sR2ctJaV+5RNPjsaC1ZTqIwia9CuCvrPGgjliuPBw==" />
+      <description>서비스 상태 배치와 창 표시를 개선하고 로컬 편집을 추가합니다.</description>
+      <enclosure url="https://github.com/datell1357/zcre-supporter/releases/download/v0.5.1/ZCRE-Supporter-0.5.1-macOS-universal-notarized.dmg" length="60126470" type="application/octet-stream" sparkle:edSignature="/ITLXD/sKsNOakcpDYSdIhAHlxobv3ao489AChC74ypaguPF9eRZUmEY4cyNQ0a2jNdG+F5pGY4wbVYT/nABBQ==" />
     </item>
   </channel>
 </rss>
