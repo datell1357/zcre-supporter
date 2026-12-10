@@ -52,8 +52,30 @@ try {
             const seconds = header ? (/^\d+(?:\.\d+)?$/.test(header) ? Number(header) : (Date.parse(header) - Date.now()) / 1000) : 0;
             throw { kind: "http", status: response.status, retryAfter: Number.isFinite(seconds) ? Math.max(0, seconds) : 0 };
         }
-        if (!response.headers.get("content-type")?.includes("application/json")) throw { kind: "invalidResponse" };
-        return response.json();
+        if (!response.headers.get("content-type")?.toLowerCase().includes("application/json")) throw { kind: "invalidResponse" };
+        // 목록·잔액 응답은 2 MiB를 넘기지 않는다. Content-Length가 없거나 거짓이어도 실제 읽은 바이트로 다시 제한한다.
+        const maximumBytes = 2 * 1024 * 1024;
+        const advertised = Number(response.headers.get("content-length"));
+        if (Number.isFinite(advertised) && advertised > maximumBytes) throw { kind: "invalidResponse" };
+        let text = "";
+        if (response.body?.getReader) {
+            const reader = response.body.getReader();
+            const decoder = new TextDecoder();
+            let size = 0;
+            while (true) {
+                const part = await reader.read();
+                if (part.done) break;
+                size += part.value.byteLength;
+                if (size > maximumBytes) { await reader.cancel(); throw { kind: "invalidResponse" }; }
+                text += decoder.decode(part.value, { stream: true });
+            }
+            text += decoder.decode();
+        } else {
+            text = await response.text();
+            if (new TextEncoder().encode(text).byteLength > maximumBytes) throw { kind: "invalidResponse" };
+        }
+        try { return JSON.parse(text); }
+        catch (_) { throw { kind: "invalidResponse" }; }
     };
     // 분류: 계정별 잔액 캐시. 다른 계정의 값과 재시도 시각은 재사용하지 않는다.
     const cached = isSameWorkspace && previousBalance && previousBalanceFetchedAt > 0;
@@ -83,8 +105,13 @@ try {
         startedAt >= value.seenAt && startedAt - value.seenAt <= 600000) : []);
     // 서버 응답 중 표시·감시에 필요한 필드만 네이티브에 넘긴다. 원래 HTTP 응답 크기를 줄이는 처리는 아니다.
     const normalize = item => {
-        if (!item || typeof item.request_id !== "string" || typeof item.model_name !== "string" || typeof item.status !== "string" || typeof item.created_at !== "string" || !Number.isFinite(Date.parse(item.created_at))) throw { kind: "invalidResponse" };
-        return { id: item.request_id, model: item.model_name, mediaType: item.media_type ?? "image", status: item.status, createdAt: item.created_at };
+        const mediaType = item?.media_type ?? "image";
+        const safeText = (value, maximum) => typeof value === "string" && value.length > 0 && value.length <= maximum && !/[\u0000-\u001f\u007f]/.test(value);
+        if (!item || typeof item.request_id !== "string" || !/^[A-Za-z0-9_-]{1,200}$/.test(item.request_id) ||
+            !safeText(item.model_name, 128) || !safeText(item.status, 64) ||
+            typeof mediaType !== "string" || !/^[A-Za-z0-9_-]{1,32}$/.test(mediaType) ||
+            !safeText(item.created_at, 64) || !Number.isFinite(Date.parse(item.created_at))) throw { kind: "invalidResponse" };
+        return { id: item.request_id, model: item.model_name, mediaType, status: item.status, createdAt: item.created_at };
     };
     let cursor = null;
     const cursors = new Set();

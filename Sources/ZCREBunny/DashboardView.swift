@@ -7,12 +7,17 @@ struct DashboardView: View {
     var showSettings: () -> Void
     var close: () -> Void
     var size = CGSize(width: 370, height: 620)
+    var showLocalEditor: (() -> Void)? = nil
 
     var body: some View {
         VStack(spacing: 0) {
             header.padding(.horizontal, 22).padding(.top, 20).padding(.bottom, 18)
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
+                    if let showLocalEditor {
+                        Button("로컬 편집", systemImage: "scissors", action: showLocalEditor)
+                            .buttonStyle(ZCREButtonStyle())
+                    }
                     if store.snapshot == nil { welcome } else { credits }
                     RecentAlertsView(store: store, title: "전체 알림", close: close)
                     if store.snapshot != nil { jobs }
@@ -34,13 +39,18 @@ struct DashboardView: View {
                     }
                     if store.isDemo {
                         VStack(alignment: .leading, spacing: 10) {
-                            Label("미리보기 · 실제 계정과 무관한 예시예요", systemImage: "sparkles")
+                            Label("미리보기 · 예시 데이터", systemImage: "sparkles")
                                 .font(.system(size: 11, weight: .medium)).foregroundStyle(BunnyTheme.accent)
-                            Button("결과 재생·저장 체험") {
-                                if let job = store.snapshot?.jobs.first(where: { $0.status == .succeeded }) { store.showResult?(job) }
+                            Button("1 · 작업 상태") {
+                                if let job = store.snapshot?.jobs.first(where: { $0.id == "demo-video" }) { store.showJob?(job) }
                             }.buttonStyle(ZCREButtonStyle())
+                            Button("2 · 완료 알림") { store.simulateCompletion() }
+                                .buttonStyle(ZCREButtonStyle())
+                                .disabled(store.snapshot?.jobs.first(where: { $0.id == "demo-video" })?.status == .succeeded)
                             HStack {
-                                Button("완료 알림 체험") { store.simulateCompletion() }
+                                Button("3 · 결과 재생·저장") {
+                                    if let job = store.snapshot?.jobs.first(where: { $0.id == "demo-video" && $0.status == .succeeded }) { store.showJob?(job) }
+                                }.disabled(store.snapshot?.jobs.first(where: { $0.id == "demo-video" })?.status != .succeeded)
                                 Spacer()
                                 Button("ZCRE 연결") { store.connect() }
                             }.buttonStyle(ZCREButtonStyle())
@@ -114,9 +124,10 @@ struct DashboardView: View {
                         .padding(.horizontal, 7).padding(.vertical, 3).background(BunnyTheme.accent.opacity(0.08), in: Capsule())
                 }
                 Spacer()
-                Button("전체 보기 ↗") { CompanionStore.openWebsite(path: "/history") }.buttonStyle(.plain).font(.system(size: 10)).foregroundStyle(BunnyTheme.muted)
+                Text("최근 \(store.snapshot?.jobs.count ?? 0)개")
+                    .font(.system(size: 10)).foregroundStyle(BunnyTheme.muted)
             }
-            let visible = Array((store.activeJobs + (store.snapshot?.jobs.filter { !$0.status.isActive } ?? [])).prefix(5))
+            let visible = store.activeJobs + (store.snapshot?.jobs.filter { !$0.status.isActive } ?? [])
             if visible.isEmpty {
                 HStack(spacing: 12) {
                     Image(systemName: "checkmark.circle").font(.system(size: 24)).foregroundStyle(BunnyTheme.success)
@@ -128,7 +139,8 @@ struct DashboardView: View {
             } else {
                 VStack(spacing: 0) {
                     ForEach(visible) { job in
-                        JobRow(job: job)
+                        Button { store.showJob?(job) } label: { JobRow(job: job) }
+                            .buttonStyle(.plain)
                         if job.id != visible.last?.id { Divider().overlay(.white.opacity(0.03)).padding(.leading, 49) }
                     }
                 }.padding(.horizontal, 12).background(BunnyTheme.surface, in: RoundedRectangle(cornerRadius: 12))
@@ -152,8 +164,17 @@ struct DashboardView: View {
                 HStack { Image(systemName: "link"); Text("ZCRE 계정 연결"); Spacer(); Image(systemName: "arrow.up.right") }
                     .font(.system(size: 13, weight: .semibold)).padding(13).background(BunnyTheme.foreground, in: RoundedRectangle(cornerRadius: 8)).foregroundStyle(BunnyTheme.ink)
             }.buttonStyle(.plain).padding(.top, 5)
-            Button("연결 전에 미리 둘러보기") { store.enterDemo() }
-                .buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(BunnyTheme.muted)
+            Button { store.enterDemo() } label: {
+                HStack {
+                    Image(systemName: "play.circle")
+                    Text("미리보기 시작")
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                }
+                .font(.system(size: 12, weight: .semibold))
+                .padding(12)
+                .background(BunnyTheme.elevated, in: RoundedRectangle(cornerRadius: 8))
+            }.buttonStyle(.plain)
             Text("앱에서 한 번 로그인해 주세요.\n이 앱은 크레딧을 사용하거나 작업을 생성하지 않아요.")
                 .font(.system(size: 10)).foregroundStyle(BunnyTheme.muted.opacity(0.8)).multilineTextAlignment(.center).lineSpacing(3)
         }.padding(20).frame(maxWidth: .infinity).background(BunnyTheme.surface, in: RoundedRectangle(cornerRadius: 12))

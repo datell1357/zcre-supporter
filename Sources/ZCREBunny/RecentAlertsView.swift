@@ -42,11 +42,11 @@ struct RecentAlertsView: View {
                     ForEach(visibleAlerts) { alert in
                         Button {
                             store.markAlertRead(alert.id)
-                            if let job = store.job(for: alert), alert.kind == .completed, !store.isDemo {
-                                store.showResult?(job)
+                            if let job = store.job(for: alert), alert.kind == .completed || alert.kind == .failed {
+                                store.showJob?(job)
                             } else {
-                                CompanionStore.openWebsite(path: alert.kind.path)
                                 close()
+                                showAll?()
                             }
                         } label: {
                             HStack(alignment: .top, spacing: 10) {

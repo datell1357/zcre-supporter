@@ -45,6 +45,20 @@ test('login HTML cannot masquerade as a valid zero balance', async () => {
     const result = await run({ fetch: async () => response('<html>Login</html>', 200, 'text/html') });
     assert.equal(result.data.error, 'invalidResponse');
 });
+// 회귀 조건: 서버가 과대 응답이나 경로로 재사용할 수 있는 작업 ID를 보내면 전체 스냅샷을 거부한다.
+test('oversized responses and unsafe job metadata fail closed', async () => {
+    const oversized = await run({ fetch: async url => url.endsWith('/balance') ? response(balance) : response({ items: [], padding: 'x'.repeat(2 * 1024 * 1024) }) });
+    assert.equal(oversized.data.error, 'invalidResponse');
+    for (const bad of [
+        { ...fixture('../results'), request_id: '../results' },
+        { ...fixture('a'), model_name: 'x'.repeat(129) },
+        { ...fixture('a'), status: 'running\nspoofed' },
+        { ...fixture('a'), media_type: 'video/../../' },
+    ]) {
+        const result = await run({ fetch: async url => url.endsWith('/balance') ? response(balance) : response({ items: [bad], next_cursor: null }) });
+        assert.equal(result.data.error, 'invalidResponse');
+    }
+});
 // 회귀 조건: 인증 오류와 요청 제한 오류를 구분한다.
 test('401 and 429 have distinct recoverable errors', async () => {
     assert.equal((await run({ fetch: async () => response({}, 401) })).data.error, 'authentication');

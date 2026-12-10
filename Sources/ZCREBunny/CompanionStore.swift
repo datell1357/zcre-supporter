@@ -41,7 +41,7 @@ final class CompanionStore {
     private(set) var alertHistoryClearedThrough: Date?
     private(set) var debugModeEnabled = false
     @ObservationIgnored let webSession = WebSession()
-    @ObservationIgnored let notifications = NotificationService()
+    @ObservationIgnored let notifications: NotificationService
     @ObservationIgnored private var monitor = Monitor()
     @ObservationIgnored private var pollTask: Task<Void, Never>?
     @ObservationIgnored private var bubbleTask: Task<Void, Never>?
@@ -60,7 +60,7 @@ final class CompanionStore {
     @ObservationIgnored var onAlert: ((CompanionAlert) -> Void)?
     @ObservationIgnored var onAlertsReset: (() -> Void)?
     @ObservationIgnored var openAlerts: (() -> Void)?
-    @ObservationIgnored var showResult: ((GenerationJob) -> Void)?
+    @ObservationIgnored var showJob: ((GenerationJob) -> Void)?
 
     /// 저장된 해시를 현재 계정의 작업과 연결한다. 원문 ID나 서명 URL은 알림 파일에 저장하지 않는다.
     func job(for alert: CompanionAlert) -> GenerationJob? {
@@ -69,16 +69,45 @@ final class CompanionStore {
 
     // MARK: - 의존성 연결
     /// 웹 세션·알림 클릭 콜백을 연결한다. 모든 화면은 이 저장소의 동일한 스냅샷을 사용한다.
-    init(preferences: Preferences) {
+    init(preferences: Preferences, notifications: NotificationService = NotificationService()) {
         self.preferences = preferences
+        self.notifications = notifications
         let session = webSession
         creatorMetrics.loader = { workspace in try await session.creatorMetrics(workspace: workspace) }
-        creatorMetrics.cancelRequest = { session.cancelCreatorMetricsRequest() }
+        creatorMetrics.cancelRequest = { session.webView.evaluateJavaScript("window.__zcreSupporterMetricsAbort?.abort()", completionHandler: nil) }
         updates.networkAvailable = { [weak self] in self.map { !$0.isOffline && !$0.isSleeping } ?? false }
         focusActive = preferences.isFocusActive()
         webSession.didNavigate = { [weak self] in self?.restartPolling() }
         webSession.didChangeSession = { [weak self] in self?.sessionChanged() }
-        notifications.openAlerts = { [weak self] in self?.openAlerts?() }
+        notifications.openNotification = { [weak self] identifier in self?.openNotification(identifier: identifier) }
+    }
+
+    /// 시스템 알림 식별자를 현재 계정의 로컬 이력과 대조해 작업 상세로 연결한다.
+    var localExportActive = false
+    var companionIsWorking: Bool { localExportActive || !activeJobs.isEmpty }
+    var companionWorkLabel: String {
+        localExportActive ? "로컬 편집 처리 중" : "\(activeJobs.count)개의 작업 중"
+    }
+    @ObservationIgnored var openLocalResult: ((UUID) -> Void)?
+
+    /// 계정 전환·기록 삭제·테스트 알림처럼 안전하게 매칭할 수 없으면 최근 알림만 연다.
+    func openNotification(identifier: String) {
+        if identifier.hasPrefix("local-media:"),
+           let id = UUID(uuidString: String(identifier.dropFirst("local-media:".count))) {
+            openLocalResult?(id)
+            return
+        }
+        guard let id = UUID(uuidString: identifier),
+              let alert = alerts.first(where: { $0.id == id }) else {
+            openAlerts?()
+            return
+        }
+        markAlertRead(alert.id)
+        if (alert.kind == .completed || alert.kind == .failed), let job = job(for: alert) {
+            showJob?(job)
+        } else {
+            openAlerts?()
+        }
     }
 
     /// 집중 설정 변경과 현지 시각 경계를 반영한다. 네트워크 요청은 발생하지 않는다.
@@ -145,7 +174,7 @@ final class CompanionStore {
     func connect() {
         if isDemo { leaveDemo() }
         pollingAllowed = true
-        webSession.show(closeAfterConnection: snapshot == nil)
+        webSession.show(closeAfterConnection: true)
         connection = .connecting
         restartPolling()
     }
@@ -266,7 +295,9 @@ final class CompanionStore {
             restoreAlertHistory(for: next.workspaceKey)
             let events = monitor.ingest(next, lowCreditThreshold: Decimal(preferences.lowCreditThreshold))
             snapshot = next; connection = next.balanceIsStale ? .delayed("크레딧 갱신 지연 · 작업 상태는 최신이에요") : .connected; failures = 0
-            if wasDisconnected { say("연결됐어요. 작업이 끝나면 알려줄게요!") }
+            if wasDisconnected {
+                say("연결됐어요. 작업이 끝나면 알려줄게요!")
+            }
             for event in events { handle(event) }
             importWorkHistory(next)
             persistAlertHistory()

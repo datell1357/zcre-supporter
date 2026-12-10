@@ -9,7 +9,10 @@ export const observeSource = await readFile(new URL('../../Sources/ZCREBunny/Res
 export const fixture = id => ({ request_id: id, model_name: 'seedance-2.5', media_type: 'video', status: 'running_provider', created_at: '2026-10-24T12:00:00Z', prompt: 'Private prompt that must not cross the bridge', output_url: 'https://private.invalid/signed' });
 export const balance = { usage_balance_type: 'credit', credit_balance: '100.25', reserved_credit_balance: '10.10', available_credit_balance: '90.15' };
 // 네트워크 요청 없이 HTTP 상태·헤더·JSON 응답을 흉내 낸다.
-export const response = (data, status = 200, type = 'application/json') => ({ ok: status >= 200 && status < 300, status, headers: new Map([['content-type', type]]), json: async () => data });
+export const response = (data, status = 200, type = 'application/json') => new Response(
+    typeof data === 'string' ? data : JSON.stringify(data),
+    { status, headers: { 'content-type': type } }
+);
 
 let sequence = 0;
 
@@ -20,7 +23,7 @@ export async function run(options = {}) {
     const clerk = options.clerk ?? { loaded: true, user: { id: 'fixture-user' }, session: { id: 'fixture-session', getToken: async () => 'fixture-only-token' } };
     const context = vm.createContext({
         location: { origin: options.origin ?? 'https://www.zcre.co.kr' }, window: { Clerk: clerk, __zcreSupporterChangeCache: options.bridgeCache },
-        URLSearchParams, AbortController, setTimeout, clearTimeout,
+        URLSearchParams, AbortController, TextDecoder, TextEncoder, setTimeout, clearTimeout,
         Date: options.now === undefined ? Date : class extends Date { static now() { return options.now; } },
         document: { querySelector: () => options.concurrencyLabel ? { getAttribute: () => options.concurrencyLabel } : null },
         activeIDs: options.activeIDs ?? [], previousJobs: options.previousJobs ?? [], since: options.since ?? 0,

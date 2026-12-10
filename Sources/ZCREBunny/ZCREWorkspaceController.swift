@@ -12,6 +12,10 @@ final class ZCREWorkspaceController: NSObject, WKNavigationDelegate, WKUIDelegat
     static let home = URL(string: "https://www.zcre.co.kr/")!
     /// 작업 창에서 시작할 수 있는 공식 주소. 그 밖의 주소는 기본 브라우저로 넘긴다.
     static let allowedHosts: Set<String> = ["www.zcre.co.kr", "zcre.co.kr", "zcut.ai", "www.zcut.ai"]
+    // 공유 로그인 세션은 ZCUT에서 ZCRE의 Clerk 호스트를 경유할 수 있다.
+    private static let zcutSignInHosts: Set<String> = ["clerk.zcut.ai", "clerk.zcre.co.kr"]
+    private var backgroundVerification = false
+    private var blockedVerificationHost: String?
 
     private var window: NSWindow?
     private var webView: WKWebView?
@@ -39,17 +43,73 @@ final class ZCREWorkspaceController: NSObject, WKNavigationDelegate, WKUIDelegat
         open(url, title: currentTool?.title ?? title)
     }
 
-    private func open(_ url: URL, title: String) {
+    private func open(_ url: URL, title: String, background: Bool = false) {
         currentTitle = title
         if window == nil { makeWindow() }
-        if webView?.url != url { webView?.load(URLRequest(url: url)) }
+        if let webView, webView.url != url {
+            webView.stopLoading()
+            webView.load(URLRequest(url: url))
+        }
+        if let window, !NSScreen.screens.contains(where: {
+            let overlap = window.frame.intersection($0.visibleFrame)
+            return overlap.width >= 160 && overlap.height >= 90
+        }) {
+            window.center()
+        }
         updateChrome()
-        window?.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        if background {
+            window?.alphaValue = 0
+            window?.orderBack(nil)
+        } else {
+            window?.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+        }
+    }
+
+    func verifyZCUTInBackground() async -> Bool {
+        backgroundVerification = true
+        currentTool = .zcut
+        let tool = ZCREQuickTool.zcut
+        open(tool.url, title: tool.title, background: true)
+        guard let browser = webView else { return false }
+        for _ in 0..<45 {
+            if let host = blockedVerificationHost {
+                print("zcutInternal=FAIL blockedHost=\(host)")
+                return false
+            }
+            if let url = browser.url, !browser.isLoading,
+               ZCREQuickTool.matching(url) == .zcut || Self.isSignInPage(url),
+               browser.window === window,
+               let ready = try? await browser.evaluateJavaScript(
+                   "document.readyState === 'complete' && document.body?.innerText.trim().length > 0"
+               ) as? Bool, ready {
+                let screen = ZCREQuickTool.matching(url) == .zcut ? "projects" : "sign-in"
+                print("zcutInternal=PASS host=\(url.host ?? "") screen=\(screen)")
+                return true
+            }
+            try? await Task.sleep(for: .seconds(1))
+        }
+        print("zcutInternal=FAIL host=\(browser.url?.host ?? "none")")
+        return false
     }
 
     static func isAllowedStart(_ url: URL) -> Bool {
         url.scheme == "https" && allowedHosts.contains(url.host?.lowercased() ?? "")
+    }
+
+    /// 주 작업 창은 공식 ZCRE·ZCUT 최상위 문서만 유지한다. 로그인 팝업과 하위 프레임은 별도 경로로 처리한다.
+    static func isAllowedPrimaryNavigation(_ url: URL, tool: ZCREQuickTool? = nil) -> Bool {
+        if tool == .zcut && url.scheme == "https" && zcutSignInHosts.contains(url.host?.lowercased() ?? "") { return true }
+        return url.absoluteString == "about:blank" || isAllowedStart(url)
+    }
+
+    private static func isSignInPage(_ url: URL) -> Bool {
+        if zcutSignInHosts.contains(url.host?.lowercased() ?? "") { return true }
+        return isAllowedStart(url) && url.pathComponents.contains("sign-in")
+    }
+
+    static func shouldOpenExternal(_ url: URL, tool: ZCREQuickTool?) -> Bool {
+        tool != .zcut && ["http", "https", "mailto"].contains(url.scheme ?? "")
     }
 
     private func makeWindow() {
@@ -107,7 +167,7 @@ final class ZCREWorkspaceController: NSObject, WKNavigationDelegate, WKUIDelegat
             if let url = webView.url, let tool = ZCREQuickTool.matching(url) {
                 currentTool = tool
                 currentTitle = tool.title
-            } else if currentTool != nil, webView.url.flatMap(ZCREQuickTool.matching) == nil {
+            } else if currentTool != nil, currentTool != .zcut {
                 currentTool = nil
                 let title = webView.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                 currentTitle = title.isEmpty ? "ZCRE" : title
@@ -169,7 +229,8 @@ final class ZCREWorkspaceController: NSObject, WKNavigationDelegate, WKUIDelegat
         switch item.itemIdentifier {
         case ToolbarID.back: webView?.canGoBack == true
         case ToolbarID.forward: webView?.canGoForward == true
-        case ToolbarID.reload, ToolbarID.external: webView?.url != nil
+        case ToolbarID.reload: webView?.url != nil
+        case ToolbarID.external: webView?.url != nil && currentTool != .zcut
         default: true
         }
     }
@@ -208,7 +269,9 @@ final class ZCREWorkspaceController: NSObject, WKNavigationDelegate, WKUIDelegat
     @objc private func goForward() { webView?.goForward() }
     @objc private func reloadPage() { webView?.reload() }
     @objc private func openInBrowser() {
-        if let url = webView?.url, url.scheme == "https" { NSWorkspace.shared.open(url) }
+        if let url = webView?.url, Self.shouldOpenExternal(url, tool: currentTool) {
+            NSWorkspace.shared.open(url)
+        }
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
@@ -227,10 +290,27 @@ final class ZCREWorkspaceController: NSObject, WKNavigationDelegate, WKUIDelegat
         guard let url = navigationAction.request.url else { return (.cancel, preferences) }
         if navigationAction.shouldPerformDownload { return (.download, preferences) }
         if Self.isDownloadURL(url) { return (.download, preferences) }
+        let targetsPrimary = navigationAction.targetFrame?.isMainFrame ?? (currentTool != .zcut)
+        if webView === self.webView, targetsPrimary,
+           !Self.isAllowedPrimaryNavigation(url, tool: currentTool) {
+            if backgroundVerification {
+                blockedVerificationHost = url.host ?? url.scheme ?? "unknown"
+                return (.cancel, preferences)
+            }
+            if Self.shouldOpenExternal(url, tool: currentTool) { NSWorkspace.shared.open(url) }
+            else if currentTool == .zcut, let window, window.attachedSheet == nil {
+                let alert = NSAlert()
+                alert.messageText = "ZCUT 작업 창에서 열 수 없는 주소"
+                alert.informativeText = "ZCUT 프로젝트 화면으로 돌아가 다시 시도하세요."
+                alert.addButton(withTitle: "확인")
+                alert.beginSheetModal(for: window, completionHandler: nil)
+            }
+            return (.cancel, preferences)
+        }
         if url.scheme == "https" || url.scheme == "http" || url.absoluteString == "about:blank" {
             return (.allow, preferences)
         }
-        if url.scheme == "mailto" { NSWorkspace.shared.open(url) }
+        if url.scheme == "mailto", Self.shouldOpenExternal(url, tool: currentTool) { NSWorkspace.shared.open(url) }
         return (.cancel, preferences)
     }
 
@@ -415,16 +495,20 @@ final class ZCREWorkspaceController: NSObject, WKNavigationDelegate, WKUIDelegat
         else { completion(alert.runModal()) }
     }
 
-    private static func safeFilename(_ suggested: String) -> String {
+    static func safeFilename(_ suggested: String) -> String {
         let name = URL(fileURLWithPath: suggested).lastPathComponent
-        return name.isEmpty ? "ZCRE 결과" : name
+        let cleaned = String(name.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) }.prefix(180))
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return cleaned.isEmpty ? "ZCRE 결과" : cleaned
     }
 
     /// 서명 URL의 attachment 지시나 ZCUT 클라우드의 영상 확장자를 다운로드로 처리한다.
     static func isDownloadURL(_ url: URL) -> Bool {
         let query = url.query?.lowercased() ?? ""
         let mediaExtension = ["mp4", "mov", "m4v", "webm", "zip"].contains(url.pathExtension.lowercased())
+        let host = url.host?.lowercased() ?? ""
+        let amazonStorage = host == "amazonaws.com" || host.hasSuffix(".amazonaws.com")
         return query.contains("response-content-disposition=attachment")
-            || (mediaExtension && url.host?.contains(".amazonaws.com") == true)
+            || (mediaExtension && amazonStorage)
     }
 }

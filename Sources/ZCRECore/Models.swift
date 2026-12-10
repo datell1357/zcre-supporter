@@ -180,19 +180,25 @@ public enum SnapshotDecoder {
             }
         }
         let locale = Locale(identifier: "en_US_POSIX")
-        guard let key = p.workspaceKey, !key.isEmpty, let b = p.balance,
-              [b.total, b.reserved, b.available].allSatisfy({ $0.range(of: #"^-?[0-9]+(?:\.[0-9]+)?$"#, options: .regularExpression) != nil }),
+        let safeText: (String, Int) -> Bool = { value, limit in
+            !value.isEmpty && value.count <= limit && value.unicodeScalars.allSatisfy { !CharacterSet.controlCharacters.contains($0) }
+        }
+        guard let key = p.workspaceKey, safeText(key, 512), let b = p.balance,
+              [b.total, b.reserved, b.available].allSatisfy({ $0.count <= 64 && $0.range(of: #"^-?[0-9]+(?:\.[0-9]+)?$"#, options: .regularExpression) != nil }),
               let total = Decimal(string: b.total, locale: locale),
               let reserved = Decimal(string: b.reserved, locale: locale),
               let available = Decimal(string: b.available, locale: locale),
               !total.isNaN, !reserved.isNaN, !available.isNaN, reserved >= 0,
-              let rawJobs = p.jobs else { throw SnapshotError.invalidResponse }
+              let rawJobs = p.jobs, rawJobs.count <= 1_200 else { throw SnapshotError.invalidResponse }
         let fractional = ISO8601DateFormatter()
         fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         let plain = ISO8601DateFormatter()
         var seen = Set<String>()
         let jobs = try rawJobs.compactMap { job -> GenerationJob? in
-            guard !job.id.isEmpty, !job.model.isEmpty,
+            guard job.id.range(of: #"^[A-Za-z0-9_-]{1,200}$"#, options: .regularExpression) != nil,
+                  safeText(job.model, 128), safeText(job.status, 64),
+                  job.mediaType.range(of: #"^[A-Za-z0-9_-]{1,32}$"#, options: .regularExpression) != nil,
+                  safeText(job.createdAt, 64),
                   let createdAt = fractional.date(from: job.createdAt) ?? plain.date(from: job.createdAt) else {
                 throw SnapshotError.invalidResponse
             }
@@ -200,6 +206,8 @@ public enum SnapshotDecoder {
             return GenerationJob(id: job.id, model: job.model, mediaType: job.mediaType, status: JobStatus(serverValue: job.status), createdAt: createdAt)
         }.sorted { $0.createdAt > $1.createdAt }
         if let time = p.balanceFetchedAt, !time.isFinite || time <= 0 { throw SnapshotError.invalidResponse }
-        return WorkspaceSnapshot(workspaceKey: key, workspaceName: p.workspaceName ?? "개인 워크스페이스", balance: CreditBalance(total: total, reserved: reserved, available: available), jobs: jobs, fetchedAt: now, historyTruncated: p.historyTruncated ?? false, concurrency: p.concurrency, balanceFetchedAt: p.balanceFetchedAt.map { Date(timeIntervalSince1970: $0 / 1000) }, balanceIsStale: p.balanceIsStale ?? false)
+        let workspaceName = p.workspaceName ?? "개인 워크스페이스"
+        guard safeText(workspaceName, 128) else { throw SnapshotError.invalidResponse }
+        return WorkspaceSnapshot(workspaceKey: key, workspaceName: workspaceName, balance: CreditBalance(total: total, reserved: reserved, available: available), jobs: jobs, fetchedAt: now, historyTruncated: p.historyTruncated ?? false, concurrency: p.concurrency, balanceFetchedAt: p.balanceFetchedAt.map { Date(timeIntervalSince1970: $0 / 1000) }, balanceIsStale: p.balanceIsStale ?? false)
     }
 }

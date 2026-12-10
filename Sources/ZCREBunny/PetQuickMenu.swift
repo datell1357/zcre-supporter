@@ -189,31 +189,29 @@ private struct QuickMenuButton: View {
     private var panels: [NSPanel] = []
     private var decoration: NSPanel?
     private var localMonitor: Any?
-    private var globalMonitor: Any?
     private var store: CompanionStore?
-    private weak var petWindow: NSWindow?
     private var anchor = CGRect.zero
     private var labelWidth: CGFloat = 110
     private var screen = CGRect.zero
     private var category: PetQuickMenu.Category = .home
     private var openTool: ((ZCREQuickTool) -> Void)?
+    private var hiddenForVerification = false
     var onClose: (() -> Void)?
     var isShown: Bool { !panels.isEmpty }
 
     /// 현황과 각 버튼을 작은 투명 창으로 분리하여 가운데의 지크와 작업 문구를 가리지 않는다.
-    func show(store: CompanionStore, anchor: CGRect, screen: CGRect, petWindow: NSWindow, labelWidth: CGFloat = 110, openTool: @escaping (ZCREQuickTool) -> Void) {
+    func show(store: CompanionStore, anchor: CGRect, screen: CGRect, labelWidth: CGFloat = 110, openTool: @escaping (ZCREQuickTool) -> Void, hiddenForVerification: Bool = false) {
         close()
         self.store = store; self.anchor = anchor; self.screen = screen; self.labelWidth = labelWidth
-        self.petWindow = petWindow; self.openTool = openTool; category = .home
+        self.openTool = openTool; self.hiddenForVerification = hiddenForVerification; category = .home
         rebuild()
-        localMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { [weak self] event in
+        localMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }
-            if event.type == .keyDown && event.keyCode == 53 { self.close(); return nil }
-            if event.type != .keyDown && !self.panels.contains(where: { $0 === event.window }) && event.window !== self.petWindow { self.close() }
+            if event.keyCode == 53 && self.panels.contains(where: { $0 === event.window }) {
+                self.close()
+                return nil
+            }
             return event
-        }
-        globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-            Task { @MainActor in self?.close() }
         }
     }
 
@@ -224,6 +222,7 @@ private struct QuickMenuButton: View {
         panel.level = .popUpMenu; panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.ignoresMouseEvents = decorative
+        if hiddenForVerification { panel.alphaValue = 0 }
         panel.contentView = NSHostingView(rootView: view)
         panel.orderFrontRegardless()
         return panel
@@ -256,14 +255,13 @@ private struct QuickMenuButton: View {
         panels.first?.makeKey()
     }
 
-    /// 메뉴 종료 시 전역 이벤트 감시와 모든 작은 창을 함께 해제한다.
+    /// 메뉴 종료 시 키 이벤트 감시와 모든 작은 창을 함께 해제한다.
     func close() {
         let wasShown = isShown
         if let localMonitor { NSEvent.removeMonitor(localMonitor) }; localMonitor = nil
-        if let globalMonitor { NSEvent.removeMonitor(globalMonitor) }; globalMonitor = nil
         for panel in panels { panel.contentView = nil; panel.orderOut(nil) }
         panels.removeAll(); decoration?.orderOut(nil); decoration = nil
-        store = nil; openTool = nil; petWindow = nil
+        store = nil; openTool = nil
         if wasShown { onClose?() }
     }
 }

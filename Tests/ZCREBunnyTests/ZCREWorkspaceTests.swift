@@ -3,6 +3,20 @@ import XCTest
 
 @MainActor
 final class ZCREWorkspaceTests: XCTestCase {
+    func testZCUTNeverAutomaticallyOpensAnExternalBrowser() {
+        let project = URL(string: "https://zcut.ai/projects")!
+        let external = URL(string: "https://example.com/redirect")!
+        XCTAssertEqual(ZCREQuickTool.zcut.url, project)
+        XCTAssertTrue(ZCREWorkspaceController.isAllowedPrimaryNavigation(project))
+        XCTAssertFalse(ZCREWorkspaceController.shouldOpenExternal(external, tool: .zcut))
+        XCTAssertTrue(ZCREWorkspaceController.shouldOpenExternal(external, tool: .canvas))
+        for host in ["clerk.zcut.ai", "clerk.zcre.co.kr"] {
+            let signIn = URL(string: "https://\(host)/")!
+            XCTAssertTrue(ZCREWorkspaceController.isAllowedPrimaryNavigation(signIn, tool: .zcut))
+            XCTAssertFalse(ZCREWorkspaceController.isAllowedPrimaryNavigation(signIn, tool: .canvas))
+        }
+        XCTAssertFalse(ZCREWorkspaceController.isAllowedPrimaryNavigation(external, tool: .zcut))
+    }
     func testSignedAttachmentURLsUseMacSavePanel() {
         let url = URL(string: "https://example.s3.ap-northeast-2.amazonaws.com/result.mp4?response-content-disposition=attachment")!
         XCTAssertTrue(ZCREWorkspaceController.isDownloadURL(url))
@@ -11,6 +25,14 @@ final class ZCREWorkspaceTests: XCTestCase {
     func testZCUTCloudVideoUsesDownloadFlow() {
         let url = URL(string: "https://zcut-prd-projects.s3.ap-northeast-2.amazonaws.com/project/result.mp4?signed=yes")!
         XCTAssertTrue(ZCREWorkspaceController.isDownloadURL(url))
+        XCTAssertFalse(ZCREWorkspaceController.isDownloadURL(URL(string: "https://zcut-prd-projects.s3.amazonaws.com.attacker.invalid/result.mp4")!))
+    }
+
+    func testDownloadFilenameDropsControlsAndStaysBounded() {
+        let value = ZCREWorkspaceController.safeFilename("../result\n\0.mp4")
+        XCTAssertFalse(value.contains("\n"))
+        XCTAssertFalse(value.contains("\0"))
+        XCTAssertLessThanOrEqual(value.count, 180)
     }
 
     func testRegularWebPageRemainsInsideTheEditor() {
@@ -21,10 +43,14 @@ final class ZCREWorkspaceTests: XCTestCase {
     func testEveryQuickToolOpensInsideTheWorkspace() {
         for tool in ZCREQuickTool.allCases {
             XCTAssertTrue(ZCREWorkspaceController.isAllowedStart(tool.url), tool.rawValue)
+            XCTAssertTrue(ZCREWorkspaceController.isAllowedPrimaryNavigation(tool.url), tool.rawValue)
             XCTAssertEqual(ZCREQuickTool.matching(tool.url), tool, tool.rawValue)
         }
         XCTAssertFalse(ZCREWorkspaceController.isAllowedStart(URL(string: "http://www.zcre.co.kr/studio/image")!))
         XCTAssertFalse(ZCREWorkspaceController.isAllowedStart(URL(string: "https://zcre.co.kr.example.com/")!))
+        XCTAssertFalse(ZCREWorkspaceController.isAllowedPrimaryNavigation(URL(string: "https://example.com/")!))
+        XCTAssertFalse(ZCREWorkspaceController.isAllowedPrimaryNavigation(URL(string: "http://zcut.ai/projects")!))
+        XCTAssertTrue(ZCREWorkspaceController.isAllowedPrimaryNavigation(URL(string: "about:blank")!))
     }
 
     /// 웹 안에서 쿼리만 바뀐 도구 이동도 정확한 도구로 인식한다.

@@ -21,7 +21,7 @@ struct ActiveJobsView: View {
                             .font(.system(size: 12)).foregroundStyle(BunnyTheme.muted).padding(.vertical, 20)
                     }
                     ForEach(store.activeJobs) { job in
-                        Button { ZCREWorkspaceController.shared.show(url: JobResultLink.url(for: job), title: job.workName) } label: {
+                        Button { store.showJob?(job) } label: {
                             VStack(alignment: .leading, spacing: 10) {
                                 Label(job.workName, systemImage: job.symbol)
                                     .font(.system(size: 13, weight: .semibold)).lineLimit(2)
@@ -38,7 +38,7 @@ struct ActiveJobsView: View {
                                 }.font(.system(size: 11)).foregroundStyle(BunnyTheme.muted)
                             }.padding(13).frame(maxWidth: .infinity, alignment: .leading)
                                 .background(BunnyTheme.surface, in: RoundedRectangle(cornerRadius: 10))
-                        }.buttonStyle(.plain).disabled(store.isDemo)
+                        }.buttonStyle(.plain)
                     }
                 }
             }

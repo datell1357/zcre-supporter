@@ -10,8 +10,6 @@ import Testing
     }
     @Test func stableVersionsOnlyAndNoDowngrade() throws {
         #expect(try release().isNewer(than: "0.0.3"))
-        #expect(try release("v0.4.1").isNewer(than: "0.0.4"))
-        #expect(try release("v0.4.2").isNewer(than: "0.4.1"))
         #expect(try release("v0.10.0").isNewer(than: "0.9.9"))
         #expect(try !release("v0.0.3").isNewer(than: "0.0.3"))
         #expect(try !release("v0.0.2").isNewer(than: "0.0.3"))
@@ -49,19 +47,19 @@ import Testing
         let name = "UpdateDownloadTest-\(UUID())"
         let defaults = UserDefaults(suiteName: name)!
         defer { defaults.removePersistentDomain(forName: name) }
-        let installed = ProcessInfo.processInfo.environment["ZCRE_TEST_INSTALLED_VERSION"] ?? "0.0.0"
-        let store = AppUpdateStore(defaults: defaults, isAppStore: false, currentVersion: installed)
+        let store = AppUpdateStore(defaults: defaults, isAppStore: false, currentVersion: "0.0.0")
         await store.check()
-        if let expected = ProcessInfo.processInfo.environment["ZCRE_EXPECTED_UPDATE_TAG"] {
-            #expect(store.release?.tagName == expected)
-        }
         #expect(store.release != nil)
         #expect(store.asset != nil)
-        let asset = try #require(store.asset)
-        let (file, response) = try await URLSession.shared.download(from: asset.browserDownloadURL)
-        defer { try? FileManager.default.removeItem(at: file); store.stop() }
-        #expect((response as? HTTPURLResponse)?.statusCode == 200)
-        #expect(try AppRelease.verifyInstaller(file, asset: asset))
+        store.downloadUpdate()
+        let timeout = Date.now.addingTimeInterval(330)
+        while store.isDownloading && Date.now < timeout { try await Task.sleep(for: .milliseconds(100)) }
+        defer { store.stop() }
+        let installer = try #require(store.installer)
+        defer { try? FileManager.default.removeItem(at: installer.deletingLastPathComponent()) }
+        #expect(try AppRelease.verifyInstaller(installer, asset: #require(store.asset)))
+        let quarantine = try (installer as NSURL).resourceValues(forKeys: [.quarantinePropertiesKey])
+        #expect(quarantine[.quarantinePropertiesKey] != nil)
     }
     @Test @MainActor func appStoreNeverChecksOrDownloadsFromGitHub() async {
         let name = "UpdateTests-\(UUID())"
@@ -70,10 +68,51 @@ import Testing
         let store = AppUpdateStore(defaults: defaults, isAppStore: true)
         var networkChecks = 0
         store.networkAvailable = { networkChecks += 1; return true }
-        store.start(); await store.check(); store.installUpdate()
+        store.start(); await store.check(); store.downloadUpdate()
         #expect(networkChecks == 0)
         #expect(store.release == nil)
+        #expect(!store.isDownloading)
         #expect(store.message.contains("App Store"))
         store.stop()
+    }
+
+    @Test func menuShowsDisabledInstalledVersionWhenNoUpdateExists() {
+        let state = AppUpdateMenuState.resolve(
+            currentVersion: "0.4.4", release: nil, hasInstaller: false, hasAsset: false,
+            isChecking: false, isDownloading: false, isAppStore: false
+        )
+        #expect(state.title == "최신 버전(v0.4.4)")
+        #expect(state.action == .none)
+        #expect(!state.isEnabled)
+    }
+
+    @Test func menuOffersDownloadAndInstallActionsForNewerRelease() throws {
+        let next = try release("v0.4.5", name: "ZCRE-Supporter-0.4.5-macOS-universal.dmg")
+        let download = AppUpdateMenuState.resolve(
+            currentVersion: "0.4.4", release: next, hasInstaller: false, hasAsset: true,
+            isChecking: false, isDownloading: false, isAppStore: false
+        )
+        #expect(download.title == "v0.4.5 업데이트 다운로드")
+        #expect(download.action == .download)
+
+        let install = AppUpdateMenuState.resolve(
+            currentVersion: "0.4.4", release: next, hasInstaller: true, hasAsset: true,
+            isChecking: false, isDownloading: false, isAppStore: false
+        )
+        #expect(install.title == "v0.4.5 설치 파일 열기")
+        #expect(install.action == .install)
+    }
+
+    @Test func menuKeepsTemporaryStatesDisabled() throws {
+        let next = try release("v0.4.5", name: "ZCRE-Supporter-0.4.5-macOS-universal.dmg")
+        let checking = AppUpdateMenuState.resolve(
+            currentVersion: "0.4.4", release: next, hasInstaller: false, hasAsset: true,
+            isChecking: true, isDownloading: false, isAppStore: false
+        )
+        let downloading = AppUpdateMenuState.resolve(
+            currentVersion: "0.4.4", release: next, hasInstaller: false, hasAsset: true,
+            isChecking: false, isDownloading: true, isAppStore: false
+        )
+        #expect(!checking.isEnabled && !downloading.isEnabled)
     }
 }

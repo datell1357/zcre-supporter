@@ -9,7 +9,7 @@ enum PreviewExporter {
     static func exportStore(to directory: URL) {
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let defaults = UserDefaults(suiteName: "kr.co.zcre.bunny.preview")!
-        let store = CompanionStore(preferences: Preferences(defaults: defaults, domainName: "kr.co.zcre.bunny.preview"))
+        let store = CompanionStore(preferences: Preferences(defaults: defaults, domainName: "kr.co.zcre.bunny.preview"), notifications: NotificationService(enabled: false))
         store.enterDemo()
         func save<V: View>(_ view: V, title: String, subtitle: String, name: String) {
             let scene = HStack(spacing: 36) {
@@ -38,12 +38,16 @@ enum PreviewExporter {
              title: "필요한 현황을\n한눈에", subtitle: "크레딧 · 작업 · 최근 알림 · 서비스 상태", name: "01-status")
         save(SettingsView(store: store, resetPosition: {}), title: "내 작업 리듬에\n맞추는 지크", subtitle: "표시 · 산책 · 소리 · 작업별 알림", name: "02-settings")
         save(DemoResultView(store: store), title: "결과를 재생하고\n원하는 곳에 저장", subtitle: "이미지 · 영상 · 오디오 미리보기", name: "03-results")
+        if let job = store.snapshot?.jobs.first(where: { $0.status.isActive }) {
+            save(JobDetailView(store: store, job: job, workspace: "demo"),
+                 title: "작업 상태를\n앱에서 확인", subtitle: "진행 상황 · 완료 알림 · 결과 보기", name: "04-job")
+        }
         print("store-ui=exported")
     }
     /// 네트워크 조회 없이 세 패널의 배치와 가독성을 검토한다.
     static func exportMenu(to url: URL) {
         let defaults = UserDefaults(suiteName: "kr.co.zcre.bunny.preview")!
-        let store = CompanionStore(preferences: Preferences(defaults: defaults, domainName: "kr.co.zcre.bunny.preview"))
+        let store = CompanionStore(preferences: Preferences(defaults: defaults, domainName: "kr.co.zcre.bunny.preview"), notifications: NotificationService(enabled: false))
         store.enterDemo()
         let size = MenuBarView.preferredSize
         let host = NSHostingView(rootView: MenuBarView(store: store, serviceStatus: ServiceStatusStore(), showDashboard: {}, showSettings: {}, close: {}, size: size))
@@ -58,7 +62,7 @@ enum PreviewExporter {
     static func exportPromoUI(to directory: URL) async {
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let defaults = UserDefaults(suiteName: "kr.co.zcre.bunny.preview")!
-        let store = CompanionStore(preferences: Preferences(defaults: defaults, domainName: "kr.co.zcre.bunny.preview"))
+        let store = CompanionStore(preferences: Preferences(defaults: defaults, domainName: "kr.co.zcre.bunny.preview"), notifications: NotificationService(enabled: false))
         store.enterDemo()
         func save<V: View>(_ view: V, _ name: String, size: CGSize = CGSize(width: 384, height: 384)) {
             if name != "dashboard" {
@@ -99,7 +103,7 @@ enum PreviewExporter {
     /// 실제 계정에 연결하지 않는 데모 화면을 PNG로 저장한다.
     static func export(to url: URL) {
         let defaults = UserDefaults(suiteName: "kr.co.zcre.bunny.preview")!
-        let store = CompanionStore(preferences: Preferences(defaults: defaults, domainName: "kr.co.zcre.bunny.preview"))
+        let store = CompanionStore(preferences: Preferences(defaults: defaults, domainName: "kr.co.zcre.bunny.preview"), notifications: NotificationService(enabled: false))
         store.enterDemo()
         let preview = HStack(alignment: .center, spacing: 42) {
             VStack(alignment: .leading, spacing: 16) {

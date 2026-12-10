@@ -19,8 +19,6 @@ struct SettingsView: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 5) {
                         Text("지크 설정").font(.system(size: 24, weight: .bold, design: .rounded))
-                        Text("현재 버전 \(AppInfo.version) · 빌드 \(AppInfo.build) · 베타")
-                            .font(.system(size: 11, weight: .medium)).foregroundStyle(BunnyTheme.muted).monospacedDigit()
                         Text("편안한 작업 리듬에 맞춰 주세요.").font(.system(size: 12)).foregroundStyle(BunnyTheme.muted)
                     }
                     Spacer()
@@ -51,7 +49,7 @@ struct SettingsView: View {
                         .accessibilityLabel("지크 효과음 음량")
                         .accessibilityValue("\(Int((prefs.petSoundVolume * 100).rounded()))퍼센트")
                     Toggle("다른 앱 재생 중 타자음 쉬기", isOn: $prefs.pauseTypingForOtherAudio)
-                    Text("작업 중 타자음은 짧게 재생돼요. 다른 앱 재생 중 쉬기를 켜면 음악·영상·통화 중에는 타자음을 쉬어요.")
+                    Text("붙잡을 때 효과음과 작업 중 짧은 타자 소리가 나요. 다른 앱에서 소리를 재생하거나 통화 중이면 타자음은 쉬어요.")
                         .font(.system(size: 10)).foregroundStyle(BunnyTheme.muted)
                     Text("macOS 알림 소리는 아래 알림 설정에서 따로 선택해요.")
                         .font(.system(size: 10)).foregroundStyle(BunnyTheme.muted)
@@ -129,10 +127,16 @@ struct SettingsView: View {
                         HStack {
                             Button(store.updates.isChecking ? "확인 중…" : "업데이트 확인") { Task { await store.updates.check(manual: true) } }
                                 .buttonStyle(ZCREButtonStyle()).disabled(store.updates.isChecking || store.isOffline)
-                            Button("업데이트 설치 및 재시작") { store.updates.installUpdate() }
-                                .buttonStyle(ZCREButtonStyle(prominent: true)).disabled(store.isOffline)
+                            if store.updates.installer != nil {
+                                Button("설치 파일 열기") { store.updates.openInstallerAndRelaunch() }.buttonStyle(ZCREButtonStyle(prominent: true))
+                            } else if store.updates.asset != nil {
+                                Button(store.updates.isDownloading ? "다운로드 중…" : "업데이트 다운로드") { store.updates.installUpdate() }
+                                    .buttonStyle(ZCREButtonStyle(prominent: true)).disabled(store.updates.isDownloading || store.isOffline)
+                            } else if store.updates.release != nil {
+                                Button("릴리즈 보기") { store.updates.openDistribution() }.buttonStyle(ZCREButtonStyle())
+                            }
                         }
-                        Text("12시간 간격으로 확인해요 · 설치를 누르면 서명 검증 후 앱을 교체하고 재시작해요")
+                        Text("GitHub 버전 확인 · 서명 검증 후 설치 및 재실행")
                             .font(.system(size: 10)).foregroundStyle(BunnyTheme.muted)
                     }
                 }
@@ -146,7 +150,7 @@ struct SettingsView: View {
                     Divider()
                     Button("진단 정보 내보내기…") { DiagnosticsExporter.export(store: store, loginItem: loginItem) }
                         .buttonStyle(.plain).foregroundStyle(BunnyTheme.accent)
-                    Text("앱·macOS 버전, 연결 상태와 기능별 횟수·처리 시간을 저장해요. 계정, 잔액, 작업 내용과 URL은 포함하지 않아요.")
+                    Text("앱·macOS 버전과 연결 상태를 저장해요. 계정, 잔액과 작업 내용은 포함하지 않아요.")
                         .font(.system(size: 10)).foregroundStyle(BunnyTheme.muted)
                 }
                 section("디버그 모드") {
@@ -174,6 +178,7 @@ struct SettingsView: View {
                     }
                 }
                 VStack(alignment: .leading, spacing: 6) {
+                    Text("\(AppInfo.name) \(AppInfo.version) (\(AppInfo.build))").font(.system(size: 11, weight: .medium))
                     Text("작업은 5초, 크레딧은 60초마다 확인해요.\n작업 상태가 바뀌면 크레딧도 바로 확인해요.\nMac이 잠자거나 앱이 종료되면 알림도 쉬어요.")
                         .font(.system(size: 10)).foregroundStyle(BunnyTheme.muted).lineSpacing(4)
                     Button("앱 종료") { NSApp.terminate(nil) }.buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(BunnyTheme.muted).padding(.top, 6)

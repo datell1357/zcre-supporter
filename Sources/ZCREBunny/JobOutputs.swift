@@ -10,6 +10,14 @@ struct JobOutput: Decodable, Identifiable {
     let originalURL: String?
     let expires: Double?
 
+    var hasSafeMetadata: Bool {
+        let idOK = id.range(of: #"^[A-Za-z0-9_-]{1,200}$"#, options: .regularExpression) != nil
+        let mediaOK = mediaType.map { $0.range(of: #"^[A-Za-z0-9._+-]{1,64}$"#, options: .regularExpression) != nil } ?? true
+        let contentOK = contentType.map { $0.count <= 128 && !$0.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) } ?? true
+        let expiryOK = expires.map { $0.isFinite && (0...604800).contains($0) } ?? true
+        return idOK && mediaOK && contentOK && expiryOK && url.utf8.count <= 8192 && (originalURL?.utf8.count ?? 0) <= 8192
+    }
+
     /// 서버 결과도 HTTPS URL만 허용한다. 서명 주소는 디스크·로그에 저장하지 않는다.
     static func safeURL(_ value: String?) -> URL? {
         guard let value, let url = URL(string: value), url.scheme == "https",
@@ -50,6 +58,9 @@ struct JobOutputsPayload: Decodable {
 enum JobResultLink {
     /// 웹에서 사용하는 작업별 결과 경로와 오디오 스튜디오 경로를 재사용한다.
     static func url(for job: GenerationJob) -> URL {
+        guard job.id.range(of: #"^[A-Za-z0-9_-]{1,200}$"#, options: .regularExpression) != nil else {
+            return URL(string: "https://www.zcre.co.kr/results")!
+        }
         var url = URLComponents(string: "https://www.zcre.co.kr")!
         if job.mediaType == "audio" {
             url.path = "/studio/audio"; url.queryItems = [URLQueryItem(name: "j", value: job.id)]
@@ -119,7 +130,7 @@ extension WebSession {
             throw SnapshotError.http(code)
         }
         guard let outputs = payload.outputs, outputs.count <= 64,
-              outputs.allSatisfy({ !$0.id.isEmpty && $0.previewURL != nil }) else { throw SnapshotError.invalidResponse }
+              outputs.allSatisfy({ $0.hasSafeMetadata && $0.previewURL != nil }) else { throw SnapshotError.invalidResponse }
         outputCache = outputCache.filter { $0.value.until > .now }
         if outputCache.count >= 20 { outputCache.removeAll() }
         let ttl = min(30, outputs.map { max(0, ($0.expires ?? 30) - 5) }.min() ?? 0)

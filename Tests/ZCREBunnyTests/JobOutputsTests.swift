@@ -9,6 +9,11 @@ final class JobOutputsTests: XCTestCase {
         }
         XCTAssertNotNil(JobOutput.safeURL("https://cdn.example.com/output.mp4?signature=sample"))
     }
+
+    func testRejectsUnsafeOutputMetadata() throws {
+        let invalid = try JSONDecoder().decode(JobOutput.self, from: Data(#"{"id":"../escape","mediaType":"image","contentType":"image/png","url":"https://cdn.example.com/a"}"#.utf8))
+        XCTAssertFalse(invalid.hasSafeMetadata)
+    }
     func testMetadataAndOriginalDownload() throws {
         let payload = try JSONDecoder().decode(JobOutputsPayload.self, from: Data(#"{"outputs":[{"id":"one","mediaType":"video","contentType":"video/mp4","url":"https://cdn.example.com/preview.mp4","originalURL":"https://cdn.example.com/original.mp4","expires":60}]}"#.utf8))
         let output = try XCTUnwrap(payload.outputs?.first)
@@ -26,5 +31,7 @@ final class JobOutputsTests: XCTestCase {
         let audio = GenerationJob(id: "req_example", model: "test", mediaType: "audio", status: .succeeded, createdAt: .now)
         XCTAssertEqual(JobResultLink.url(for: image).absoluteString, "https://www.zcre.co.kr/results/req_example")
         XCTAssertEqual(JobResultLink.url(for: audio).absoluteString, "https://www.zcre.co.kr/studio/audio?j=req_example")
+        let unsafe = GenerationJob(id: "../settings", model: "test", mediaType: "image", status: .succeeded, createdAt: .now)
+        XCTAssertEqual(JobResultLink.url(for: unsafe).absoluteString, "https://www.zcre.co.kr/results")
     }
 }

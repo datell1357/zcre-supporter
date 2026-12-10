@@ -74,7 +74,7 @@ final class PetController {
     /// 표시·크기·작업 상태를 반영한다. 숨기거나 잠들면 모션과 마우스 관찰을 중단한다.
     func updatePreferences() {
         let prefs = store.preferences
-        let working = !store.activeJobs.isEmpty
+        let working = store.companionIsWorking
         if working != lastWorking {
             lastWorking = working
             walkTarget = nil; motion.moving = false
@@ -150,7 +150,7 @@ final class PetController {
     }
     private var reacting: Bool { celebrating || failing }
     private var allowsIdleWave: Bool {
-        lastVisible && !store.isSleeping && store.activeJobs.isEmpty && !paused && dragAnchor == nil &&
+        lastVisible && !store.isSleeping && !store.companionIsWorking && !paused && dragAnchor == nil &&
         !reacting && actionTest == nil && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     }
 
@@ -190,7 +190,7 @@ final class PetController {
         let interval: TimeInterval?
         if !lastVisible || store.isSleeping { interval = nil }
         else if actionTest != nil { interval = 0.05 }
-        else if store.preferences.roaming && store.activeJobs.isEmpty && !paused && dragAnchor == nil && !pointerOverPet && !reacting && motion.waveStart == nil && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+        else if store.preferences.roaming && !store.companionIsWorking && !paused && dragAnchor == nil && !pointerOverPet && !reacting && motion.waveStart == nil && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             interval = walkTarget == nil ? 1 : 0.05
         } else {
             motion.moving = false
@@ -217,7 +217,7 @@ final class PetController {
     var visibleScreenFrame: NSRect { (screen() ?? NSScreen.main)?.visibleFrame ?? panel.frame }
     /// 긴 디버그 문구도 메뉴가 가리지 않도록 실제 텍스트 폭을 예약한다.
     var quickMenuLabelWidth: CGFloat {
-        let label = motion.testLabel ?? "\(store.activeJobs.count)개의 작업 중"
+        let label = motion.testLabel ?? store.companionWorkLabel
         return max(110, (label as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 11, weight: .semibold)]).width + 20)
     }
 
@@ -255,7 +255,7 @@ final class PetController {
             if elapsed >= duration { stopTest() }
             return
         }
-        guard store.preferences.roaming, store.activeJobs.isEmpty, !paused, dragAnchor == nil, !pointerOverPet,
+        guard store.preferences.roaming, !store.companionIsWorking, !paused, dragAnchor == nil, !pointerOverPet,
               !reacting, motion.waveStart == nil,
               !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { motion.moving = false; return }
         if let target = walkTarget {
@@ -311,9 +311,10 @@ final class PetController {
     /// 화면과 같은 모션 상태를 전달한다. 짧은 재생·휴지기 예약은 소리 컨트롤러가 소유한다.
     private func updateSound() {
         let state = ZicMotion.resolve(test: motion.testMotion, dragging: motion.dragging, celebrating: celebrating,
-                                      working: !store.activeJobs.isEmpty, moving: motion.moving, direction: motion.direction, failing: failing, waving: motion.waveStart != nil)
+                                      working: store.companionIsWorking, moving: motion.moving, direction: motion.direction, failing: failing, waving: motion.waveStart != nil)
         sounds.update(motion: state, enabled: store.preferences.petSounds && !store.preferences.isFocusActive(), visible: store.preferences.petVisible,
-                      sleeping: store.isSleeping, volume: store.preferences.petSoundVolume, pauseForOtherAudio: store.preferences.pauseTypingForOtherAudio)
+                      sleeping: store.isSleeping, volume: store.preferences.petSoundVolume,
+                      pauseForOtherAudio: store.preferences.pauseTypingForOtherAudio)
     }
     /// 앱 종료 시 로컬 효과음 재생을 정리한다.
     func stopSounds() { idleWaveTask?.cancel(); idleWaveTask = nil; motion.waveStart = nil; sounds.stop() }
@@ -406,14 +407,14 @@ struct PetView: View {
                 } else { Color.clear }
             }.frame(width: layout.bubbleFrame.width, height: layout.bubbleFrame.height)
             Color.clear.frame(height: 8)
-            RabbitView(moving: motion.moving, working: !store.activeJobs.isEmpty, workingMirrored: motion.workingMirrored, dragging: motion.dragging, dragMirrored: motion.dragMirrored, celebrationStart: store.celebrationStart, failureStart: store.failureStart, waveStart: motion.waveStart, direction: motion.direction, testMotion: motion.testMotion, animate: !store.isSleeping && store.preferences.petVisible)
+            RabbitView(moving: motion.moving, working: store.companionIsWorking, workingMirrored: motion.workingMirrored, dragging: motion.dragging, dragMirrored: motion.dragMirrored, celebrationStart: store.celebrationStart, failureStart: store.failureStart, waveStart: motion.waveStart, direction: motion.direction, testMotion: motion.testMotion, animate: !store.isSleeping && store.preferences.petVisible)
                 .frame(width: layout.rabbitSize.width, height: layout.rabbitSize.height)
                 .accessibilityHidden(true)
                 .overlay(PetInteractionSurface(click: click, beginDrag: beginDrag, drag: drag, endDrag: endDrag, settings: settings, showTests: showTests, debugModeEnabled: store.debugModeEnabled, roaming: store.preferences.roaming, toggleRoaming: { store.preferences.roaming.toggle() }, hide: { store.preferences.petVisible = false }))
             Color.clear.frame(height: 6)
             Group {
                 if !motion.menuPresented,
-                   let label = motion.testLabel ?? (store.activeJobs.isEmpty ? nil : "\(store.activeJobs.count)개의 작업 중") {
+                   let label = motion.testLabel ?? (store.companionIsWorking ? store.companionWorkLabel : nil) {
                     Text(label).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white)
                         .padding(.horizontal, 8).padding(.vertical, 3).background(BunnyTheme.ink.opacity(0.85), in: Capsule())
                 } else { Color.clear }

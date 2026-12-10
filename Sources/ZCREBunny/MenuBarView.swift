@@ -10,6 +10,7 @@ struct MenuBarView: View {
     var showSettings: () -> Void
     var close: () -> Void
     var size: CGSize
+    var showLocalEditor: (() -> Void)? = nil
     @State private var tab = PanelTab.work
     private enum PanelTab: String, CaseIterable { case work = "작업", creator = "크리에이터" }
 
@@ -17,28 +18,31 @@ struct MenuBarView: View {
         VStack(spacing: 0) {
             HStack {
                 Text(AppInfo.name).font(.system(size: 17, weight: .heavy)).tracking(-0.6)
+                    .fixedSize().layoutPriority(1)
                 Text(store.isDemo ? "미리보기" : store.connection.label)
                     .font(.system(size: 10)).foregroundStyle(BunnyTheme.muted)
                 Spacer()
                 Button(action: close) { Image(systemName: "xmark") }
                     .padding(.leading, 8).accessibilityLabel("현황 닫기")
-            }.buttonStyle(.plain).padding(18)
+            }.buttonStyle(.plain).padding(18).fixedSize(horizontal: false, vertical: true)
             if let release = store.updates.release {
                 Button { showSettings() } label: {
                     HStack { Image(systemName: "arrow.down.circle"); Text("\(release.tagName) 업데이트가 있어요"); Spacer(); Text("설정에서 업데이트 →") }
                         .font(.system(size: 11)).padding(.horizontal, 18).padding(.bottom, 8)
                 }.buttonStyle(.plain).foregroundStyle(BunnyTheme.accent)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Picker("현황판 탭", selection: $tab) {
                 ForEach(PanelTab.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-            }.pickerStyle(.segmented).frame(width: 260).padding(.bottom, 12)
+            }.pickerStyle(.segmented).frame(width: 260)
+                .fixedSize(horizontal: false, vertical: true)
             if tab == .creator {
-                CreatorMetricsView(store: store)
+                CreatorMetricsView(store: store).padding(.top, 12)
             } else {
                 HStack(alignment: .top, spacing: 0) {
-                    ActiveJobsView(store: store).frame(width: size.width * 0.31)
+                    ActiveJobsView(store: store).padding(.top, 12).frame(width: size.width * 0.31)
                     Rectangle().fill(BunnyTheme.border).frame(width: 1)
-                    accountPanel.frame(width: size.width * 0.35)
+                    accountPanel.padding(.top, 12).frame(width: size.width * 0.35)
                     Rectangle().fill(BunnyTheme.border).frame(width: 1)
                     ServiceStatusView(status: serviceStatus).frame(width: max(0, size.width * 0.34 - 2)).frame(maxHeight: .infinity)
                 }
@@ -91,6 +95,11 @@ struct MenuBarView: View {
                             Image(systemName: "chevron.right").font(.system(size: 10))
                         }.padding(.horizontal, 12).padding(.vertical, 8)
                     }.buttonStyle(.plain).font(.system(size: 12, weight: .medium))
+                    if let showLocalEditor {
+                        Button("로컬 편집", systemImage: "scissors", action: showLocalEditor)
+                            .buttonStyle(.plain).font(.system(size: 12, weight: .medium))
+                            .padding(.horizontal, 12)
+                    }
                     Divider()
                     RecentAlertsView(store: store, maximumCount: Self.recentAlertLimit, showAll: showDashboard, close: close)
                 }.padding(.horizontal, 18).padding(.bottom, 16)

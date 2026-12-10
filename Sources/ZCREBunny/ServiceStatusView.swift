@@ -9,23 +9,38 @@ struct ServiceStatusView: View {
     // 표시 시각의 로컬 갱신과 실제 HTTP 조회 주기는 별개다. HTTP 조회 수명은 ServiceStatusStore가 관리한다.
     var body: some View {
         let _ = clock
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Text("서비스 상태").font(.system(size: 14, weight: .semibold))
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    Text("서비스 상태").font(.system(size: 14, weight: .semibold)).fixedSize()
                     Spacer()
-                    if status.isRefreshing { ProgressView().controlSize(.mini) }
-                    Button { status.refresh() } label: { Image(systemName: "arrow.clockwise") }
+                    Button("웹에서 확인 ↗") { CompanionStore.openWebsite(path: "/status") }
+                        .buttonStyle(.plain).font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(BunnyTheme.muted).fixedSize()
+                        .accessibilityLabel("웹에서 ZCRE 서비스 상태 확인")
+                    Button { status.refresh() } label: {
+                        ZStack {
+                            if status.isRefreshing {
+                                ProgressView().controlSize(.mini).accessibilityHidden(true)
+                            } else {
+                                Image(systemName: "arrow.clockwise")
+                            }
+                        }.frame(width: 20, height: 20)
+                         .contentShape(Rectangle())
+                    }
                         .buttonStyle(.plain).disabled(status.isRefreshing)
                         .accessibilityLabel("서비스 상태 새로고침")
-                }
+                }.fixedSize(horizontal: false, vertical: true)
                 if let snapshot = status.snapshot {
-                    if status.isUnavailable {
-                        Label(status.hasError ? "조회 지연 · 상태를 다시 확인 중이에요" : "집계 지연 · 상태를 다시 확인 중이에요", systemImage: "clock")
-                            .font(.system(size: 10)).foregroundStyle(.orange)
-                    } else {
-                        Text(summary(snapshot)).font(.system(size: 11)).foregroundStyle(BunnyTheme.muted)
-                    }
-                    VStack(spacing: 4) {
+                    Group {
+                        if status.isUnavailable {
+                            Label(status.hasError ? "조회 지연 · 상태를 다시 확인 중이에요" : "집계 지연 · 상태를 다시 확인 중이에요", systemImage: "clock")
+                                .foregroundStyle(.orange)
+                        } else {
+                            Text(summary(snapshot)).foregroundStyle(BunnyTheme.muted)
+                        }
+                    }.font(.system(size: 11)).lineLimit(1).frame(height: 16, alignment: .topLeading)
+                    ScrollView {
+                      LazyVStack(spacing: 4) {
                         ForEach(0..<((snapshot.models.count + 1) / 2), id: \.self) { row in
                             HStack(spacing: 4) {
                                 ForEach(0..<2, id: \.self) { column in
@@ -38,6 +53,7 @@ struct ServiceStatusView: View {
                                 }
                             }
                         }
+                      }
                     }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 } else {
                     Spacer()
@@ -60,9 +76,8 @@ struct ServiceStatusView: View {
                         Text("현황판을 열어두면 1분마다 갱신돼요")
                             .font(.system(size: 9)).foregroundStyle(BunnyTheme.muted)
                     }
-                    Button("ZCRE 상태 페이지 ↗") { CompanionStore.openWebsite(path: "/status") }
-                        .buttonStyle(.plain).font(.system(size: 11, weight: .medium))
-                }.padding(.top, 8).frame(maxWidth: .infinity, alignment: .leading)
+                }.fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 8).frame(maxWidth: .infinity, alignment: .leading)
                     .overlay(alignment: .top) { Rectangle().fill(BunnyTheme.border).frame(height: 1) }
             }.padding(.horizontal, 12).padding(.bottom, 12)
                 .task {
